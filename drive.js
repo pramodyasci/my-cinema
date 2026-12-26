@@ -5,20 +5,25 @@ const MyCinemaDrive = (() => {
   const upload='https://www.googleapis.com/upload/drive/v3/files';
   const names={history:'my-cinema-history-v1.json',token:'my-cinema-tmdb-token-v1.json'};
   let access=null, expires=0, tokenClient=null, queue=Promise.resolve();
+  const sessionKey='my-cinema-google-session-v1';
+  function clearSession(){access=null;expires=0;try{sessionStorage.removeItem(sessionKey)}catch{}}
+  function saveSession(clientId){try{sessionStorage.setItem(sessionKey,JSON.stringify({clientId,access,expires}))}catch{}}
+  function restoreSession(){try{const item=JSON.parse(sessionStorage.getItem(sessionKey)||'null');const id=String(window.MY_CINEMA_GOOGLE_CLIENT_ID||'');if(item&&item.clientId===id&&typeof item.access==='string'&&item.access&&Number.isFinite(item.expires)&&item.expires>Date.now()+30000&&item.expires<=Date.now()+3600000){access=item.access;expires=item.expires;return true}}catch{}clearSession();return false}
+  const restored=restoreSession();
   const ready=()=>!!access&&Date.now()<expires-30000;
   function auth(clientId,callback){
     if(!/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)) {callback(new Error('Enter a valid Google OAuth web client ID.'));return}
     if(!globalThis.google?.accounts?.oauth2){callback(new Error('Google authorization is still loading. Try again.'));return}
     tokenClient=google.accounts.oauth2.initTokenClient({client_id:clientId,scope,callback:r=>{
       if(r.error||!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,scope)){callback(new Error('Drive authorization was not completed.'));return}
-      access=r.access_token;expires=Date.now()+Number(r.expires_in||3600)*1000;callback(null);
+      access=r.access_token;expires=Date.now()+Math.min(Number(r.expires_in||3600),3600)*1000;saveSession(clientId);callback(null);
     },error_callback:()=>callback(new Error('Google sign-in did not complete.'))});
     tokenClient.requestAccessToken({prompt:'select_account'});
   }
   async function request(url,opts={}){
     if(!ready())throw Error('Connect your Google Drive first.');
     const res=await fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+access},cache:'no-store',credentials:'omit'});
-    if(res.status===401){access=null;expires=0;throw Error('Google Drive session ended. Reconnect to continue.')}
+    if(res.status===401){clearSession();throw Error('Google Drive session ended. Reconnect to continue.')}
     if(!res.ok)throw Error('Google Drive request failed ('+res.status+').');
     return res.status===204?null:res.json();
   }
@@ -45,6 +50,6 @@ const MyCinemaDrive = (() => {
   async function getTmdbToken(){let {data}=await read(names.token);return data?.version===1&&typeof data.token==='string'?data.token:null}
   async function saveTmdbToken(token){if(!/^[A-Za-z0-9._~-]{80,2500}$/.test(token))throw Error('Expected the TMDB Read Access Token.');return serial(async()=>{let {id}=await read(names.token);await write(names.token,{version:1,token},id);return true})}
   async function clearTmdbToken(){return serial(async()=>{let id=await locate(names.token);if(id)await request(base+'/'+encodeURIComponent(id),{method:'DELETE'});return true})}
-  function disconnect(){access=null;expires=0}
-  return {auth,ready,disconnect,getWatchHistory,saveWatchRecord,importHistory,getTmdbToken,saveTmdbToken,clearTmdbToken};
+  function disconnect(){clearSession()}
+  return {auth,ready,restored,disconnect,getWatchHistory,saveWatchRecord,importHistory,getTmdbToken,saveTmdbToken,clearTmdbToken};
 })();
