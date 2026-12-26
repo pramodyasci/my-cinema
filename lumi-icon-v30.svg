@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs><linearGradient id="screen" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d2e0e9"/><stop offset="1" stop-color="#7facca"/></linearGradient></defs>
+  <rect width="512" height="512" fill="#263440"/>
+  <path fill="url(#screen)" fill-rule="evenodd" d="M155 139 H373 Q399 139 399 165 V300 Q399 317 387 329 L355 361 Q344 373 326 373 H139 Q113 373 113 347 V202 Q113 182 126 169 L145 149 Q149 145 155 139 Z M219 202 Q211 197 211 207 V306 Q211 316 219 311 L320 260 Q328 256 320 252 Z"/>
+</svg>

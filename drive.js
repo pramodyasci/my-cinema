@@ -51,10 +51,12 @@ const MyCinemaDrive = (() => {
   function serial(fn){let next=queue.then(fn);queue=next.catch(()=>{});return next}
   async function saveWatchRecord(row){return serial(async()=>{let r=valid(row),{id,data}=await read(names.history),prior=records(data),old=prior.find(x=>key(x)===key(r));if(old?.watched&&!r.watched)return prior;let next=prior.filter(x=>key(x)!==key(r));next.push(r);await write(names.history,{version:1,records:next},id);return next})}
   async function importHistory(data){let incoming=records(data);return serial(async()=>{let old=await read(names.history),map=new Map(records(old.data).map(r=>[key(r),r]));for(let r of incoming)if(!map.has(key(r)))map.set(key(r),r);let next=[...map.values()];if(next.length)await write(names.history,{version:1,records:next},old.id);return next})}
+  const minutesRemaining=()=>ready()?Math.max(0,Math.ceil((expires-Date.now())/60000)):0;
+  async function getAccountDetails(){let r=await request('https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)');return {displayName:String(r.user?.displayName||''),emailAddress:String(r.user?.emailAddress||'')}}
   async function getWatchHistory(){return records((await read(names.history)).data)}
   async function getTmdbToken(){let {data}=await read(names.token);return data?.version===1&&typeof data.token==='string'?data.token:null}
   async function saveTmdbToken(token){if(!/^[A-Za-z0-9._~-]{80,2500}$/.test(token))throw Error('Expected the TMDB Read Access Token.');return serial(async()=>{let {id}=await read(names.token);await write(names.token,{version:1,token},id);return true})}
   async function clearTmdbToken(){return serial(async()=>{let id=await locate(names.token);if(id)await request(base+'/'+encodeURIComponent(id),{method:'DELETE'});return true})}
   function disconnect(){clearSession()}
-  return {auth,ready,restored,isRemembered,setRemember,disconnect,getWatchHistory,saveWatchRecord,importHistory,getTmdbToken,saveTmdbToken,clearTmdbToken};
+  return {auth,ready,restored,isRemembered,setRemember,disconnect,minutesRemaining,getAccountDetails,getWatchHistory,saveWatchRecord,importHistory,getTmdbToken,saveTmdbToken,clearTmdbToken};
 })();
