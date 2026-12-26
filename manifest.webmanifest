@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "My Cinema",
-  "short_name": "My Cinema",
+  "name": "Lumi",
+  "short_name": "Lumi",
   "description": "Personal movie and TV recommendations, watchlists and ratings.",
   "start_url": "./",
   "scope": "./",

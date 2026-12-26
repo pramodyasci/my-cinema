@@ -1,4 +1,4 @@
-# My Cinema PWA
+# Lumi PWA (formerly My Cinema)
 A non-commercial movie and TV recommendation tool using each user's own TMDB Read Access Token, and Google Drive authorization. The code contains no private account details, movie history, token, Google OAuth secret or private Apps Script address. Recommendations are evaluated in the browser. No server or paid AI is required.
 
 ## Host
@@ -14,6 +14,8 @@ Publish the files on an HTTPS static host, such as GitHub Pages. The Web App Man
 This product uses the TMDB API but is not endorsed or certified by TMDB. Users must comply with TMDB's terms, and the app is intended for non-commercial use. Trailer playback uses YouTube's embedded player when provided. The application does not supply movie streams, download files, or offer paid services.
 
 ## Getting started as a visitor
-Open the deployed GitHub Pages address, then select **Install My Cinema** (or Chrome's menu → Install app). Connect Google Drive, enter your personal TMDB API Read Access Token, and use Home, Discover, Match, Library, or Explore actors. The app saves your watch status and ratings to your own Drive after permission. Poster taps open full title details and available trailers; actor portraits open a separate biography and filmography page. Questions 2–4 default to no preference, so you can answer only the things you care about.
+Open the deployed GitHub Pages address, then select **Install Lumi** (or Chrome's menu → Install app). Connect Google Drive, enter your personal TMDB API Read Access Token, and use Home, Discover, Match, Actors, and Library. The app saves your watch status and ratings to your own Drive after permission. Poster taps open full title details and available trailers; actor portraits open a separate biography and filmography page. Questions 2–4 default to no preference, so you can answer only the things you care about.
 
 **Deployment status:** the app shell and local/mock checks are ready; the public OAuth client ID is configured and Drive saving was confirmed by the owner in test mode. Public audience publication and fresh-user authorization remain to be verified. No API secret or movie history is included in this repository. The site does not stream full-length films.
+
+The installed app is named Lumi; the Google consent screen may retain the original My Cinema name until the Google Cloud branding is updated. App ID, OAuth client, storage files and website URL remain unchanged.
