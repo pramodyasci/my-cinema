@@ -1,0 +1,50 @@
+/* Google Drive is the user's private data store. This client never writes history or tokens to localStorage. */
+const MyCinemaDrive = (() => {
+  const scope='https://www.googleapis.com/auth/drive.appdata';
+  const base='https://www.googleapis.com/drive/v3/files';
+  const upload='https://www.googleapis.com/upload/drive/v3/files';
+  const names={history:'my-cinema-history-v1.json',token:'my-cinema-tmdb-token-v1.json'};
+  let access=null, expires=0, tokenClient=null, queue=Promise.resolve();
+  const ready=()=>!!access&&Date.now()<expires-30000;
+  function auth(clientId,callback){
+    if(!/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)) {callback(new Error('Enter a valid Google OAuth web client ID.'));return}
+    if(!globalThis.google?.accounts?.oauth2){callback(new Error('Google authorization is still loading. Try again.'));return}
+    tokenClient=google.accounts.oauth2.initTokenClient({client_id:clientId,scope,callback:r=>{
+      if(r.error||!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,scope)){callback(new Error('Drive authorization was not completed.'));return}
+      access=r.access_token;expires=Date.now()+Number(r.expires_in||3600)*1000;callback(null);
+    },error_callback:()=>callback(new Error('Google sign-in did not complete.'))});
+    tokenClient.requestAccessToken({prompt:'select_account'});
+  }
+  async function request(url,opts={}){
+    if(!ready())throw Error('Connect your Google Drive first.');
+    const res=await fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+access},cache:'no-store',credentials:'omit'});
+    if(res.status===401){access=null;expires=0;throw Error('Google Drive session ended. Reconnect to continue.')}
+    if(!res.ok)throw Error('Google Drive request failed ('+res.status+').');
+    return res.status===204?null:res.json();
+  }
+  async function locate(name){
+    const q=new URLSearchParams({spaces:'appDataFolder',q:"name = '"+name+"' and trashed = false",fields:'files(id),nextPageToken',pageSize:'10'});
+    const r=await request(base+'?'+q);if(r.nextPageToken||r.files?.length>1)throw Error('Duplicate history files found. No files were changed.');return r.files?.[0]?.id||null;
+  }
+  async function read(name){const id=await locate(name);return {id,data:id?await request(base+'/'+encodeURIComponent(id)+'?alt=media'):null}}
+  async function write(name,data,id){
+    const body=JSON.stringify(data);
+    if(id)return request(upload+'/'+encodeURIComponent(id)+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
+    const boundary='mycinema_'+crypto.randomUUID().replaceAll('-','');
+    const metadata=JSON.stringify({name,parents:['appDataFolder'],mimeType:'application/json'});
+    const multipart='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+metadata+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+body+'\r\n--'+boundary+'--';
+    return request(upload+'?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body:multipart});
+  }
+  function valid(r){if(!r||!['movie','tv'].includes(r.type)||!Number.isSafeInteger(r.tmdb_id)||r.tmdb_id<=0)throw Error('Invalid title identifier.');let title=String(r.title||'').trim().slice(0,250),year=String(r.year||''),watched=r.watched===true,rating=r.rating==null?null:Number(r.rating);if(!title||year&&!/^\d{4}$/.test(year)||rating!==null&&(!Number.isInteger(rating)||rating<1||rating>10||!watched))throw Error('Invalid history record.');return {type:r.type,tmdb_id:r.tmdb_id,title,year,watched,rating}}
+  function records(data){if(!data)return [];if(data.version!==1||!Array.isArray(data.records))throw Error('Unknown history format.');return data.records.map(valid)}
+  const key=r=>r.type+':'+r.tmdb_id;
+  function serial(fn){let next=queue.then(fn);queue=next.catch(()=>{});return next}
+  async function saveWatchRecord(row){return serial(async()=>{let r=valid(row),{id,data}=await read(names.history),prior=records(data),old=prior.find(x=>key(x)===key(r));if(old?.watched&&!r.watched)return prior;let next=prior.filter(x=>key(x)!==key(r));next.push(r);await write(names.history,{version:1,records:next},id);return next})}
+  async function importHistory(data){let incoming=records(data);return serial(async()=>{let old=await read(names.history),map=new Map(records(old.data).map(r=>[key(r),r]));for(let r of incoming)if(!map.has(key(r)))map.set(key(r),r);let next=[...map.values()];if(next.length)await write(names.history,{version:1,records:next},old.id);return next})}
+  async function getWatchHistory(){return records((await read(names.history)).data)}
+  async function getTmdbToken(){let {data}=await read(names.token);return data?.version===1&&typeof data.token==='string'?data.token:null}
+  async function saveTmdbToken(token){if(!/^[A-Za-z0-9._~-]{80,2500}$/.test(token))throw Error('Expected the TMDB Read Access Token.');return serial(async()=>{let {id}=await read(names.token);await write(names.token,{version:1,token},id);return true})}
+  async function clearTmdbToken(){return serial(async()=>{let id=await locate(names.token);if(id)await request(base+'/'+encodeURIComponent(id),{method:'DELETE'});return true})}
+  function disconnect(){access=null;expires=0}
+  return {auth,ready,disconnect,getWatchHistory,saveWatchRecord,importHistory,getTmdbToken,saveTmdbToken,clearTmdbToken};
+})();
