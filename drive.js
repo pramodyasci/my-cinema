@@ -3,7 +3,7 @@ const MyCinemaDrive = (() => {
   const scope='https://www.googleapis.com/auth/drive.appdata';
   const base='https://www.googleapis.com/drive/v3/files';
   const upload='https://www.googleapis.com/upload/drive/v3/files';
-  const names={history:'my-cinema-history-v1.json',token:'my-cinema-tmdb-token-v1.json'};
+  const names={history:'my-cinema-history-v1.json',token:'my-cinema-tmdb-token-v1.json',personalSearch:'lumi-personal-search-v1.json'};
   let access=null, expires=0, tokenClient=null, queue=Promise.resolve();
   const sessionKey='my-cinema-google-session-v1',rememberKey='my-cinema-google-remember-v1';
   let remembered=false,sessionClient='',expiryTimer=null;
@@ -57,6 +57,19 @@ const MyCinemaDrive = (() => {
   async function getTmdbToken(){let {data}=await read(names.token);return data?.version===1&&typeof data.token==='string'?data.token:null}
   async function saveTmdbToken(token){if(!/^[A-Za-z0-9._~-]{80,2500}$/.test(token))throw Error('Expected the TMDB Read Access Token.');return serial(async()=>{let {id}=await read(names.token);await write(names.token,{version:1,token},id);return true})}
   async function clearTmdbToken(){return serial(async()=>{let id=await locate(names.token);if(id)await request(base+'/'+encodeURIComponent(id),{method:'DELETE'});return true})}
+  // Personal search settings stay in the signed-in owner's appDataFolder.
+  function normalizeWatchSearch(value){
+    let raw=String(value||'').trim();if(!raw)return '';
+    if(raw.length>600)throw Error('Search address is too long.');
+    let u;try{u=new URL(raw)}catch{throw Error('Enter a valid HTTPS website address.')}
+    if(u.protocol!=='https:'||!u.hostname||u.username||u.password||u.hash)throw Error('Use an HTTPS address without credentials or a fragment.');
+    if(!raw.includes('{title}')&&!/%7Btitle%7D/i.test(raw))u.searchParams.set('s','{title}');
+    const normalized=u.href.replace(/%7Btitle%7D/gi,'{title}');
+    if((normalized.match(/\{title\}/g)||[]).length!==1||!Array.from(u.searchParams.values()).some(v=>v.includes('{title}')))throw Error('The search address must contain one {title} placeholder in its query.');
+    return normalized;
+  }
+  async function getPersonalSearch(){let {data}=await read(names.personalSearch);if(!data)return '';if(data.version!==1||typeof data.template!=='string')throw Error('Unknown personal search settings.');return normalizeWatchSearch(data.template)}
+  async function savePersonalSearch(value){let template=normalizeWatchSearch(value);return serial(async()=>{let {id}=await read(names.personalSearch);if(!template){if(id)await request(base+'/'+encodeURIComponent(id),{method:'DELETE'});return ''}await write(names.personalSearch,{version:1,template},id);return template})}
   function disconnect(){clearSession()}
-  return {auth,ready,restored,isRemembered,setRemember,disconnect,minutesRemaining,getAccountDetails,getWatchHistory,saveWatchRecord,importHistory,getTmdbToken,saveTmdbToken,clearTmdbToken};
+  return {auth,ready,restored,isRemembered,setRemember,disconnect,minutesRemaining,getAccountDetails,getWatchHistory,saveWatchRecord,importHistory,getTmdbToken,saveTmdbToken,clearTmdbToken,normalizeWatchSearch,getPersonalSearch,savePersonalSearch};
 })();
