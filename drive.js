@@ -6,16 +6,22 @@ const MyCinemaDrive = (() => {
   const names={history:'my-cinema-history-v1.json',token:'my-cinema-tmdb-token-v1.json',personalSearch:'lumi-personal-search-v1.json',notInterested:'lumi-not-interested-v1.json'};
   let access=null, expires=0, tokenClient=null, queue=Promise.resolve();
   const sessionKey='my-cinema-google-session-v1',rememberKey='my-cinema-google-remember-v1';
-  let remembered=false,sessionClient='',expiryTimer=null;
+  let remembered=false,sessionClient='',expiryTimer=null,longTerm=false,renewing=null;
   function removeRemember(){try{localStorage.removeItem(rememberKey)}catch{}remembered=false}
-  function clearSession(){clearTimeout(expiryTimer);access=null;expires=0;sessionClient='';try{sessionStorage.removeItem(sessionKey)}catch{}removeRemember()}
+  function clearSession(){clearTimeout(expiryTimer);access=null;expires=0;sessionClient='';longTerm=false;try{sessionStorage.removeItem(sessionKey)}catch{}removeRemember()}
   function scheduleExpiry(){clearTimeout(expiryTimer);expiryTimer=setTimeout(clearSession,Math.max(0,expires-Date.now()));if(expiryTimer?.unref)expiryTimer.unref()}
   function storeToken(clientId,remember){let data=JSON.stringify({clientId,access,expires});try{sessionStorage.setItem(sessionKey,data)}catch{}removeRemember();if(remember){try{localStorage.setItem(rememberKey,data);remembered=true}catch{}}scheduleExpiry()}
   function restoreSession(){const id=String(window.MY_CINEMA_GOOGLE_CLIENT_ID||'');function valid(item){return item&&item.clientId===id&&typeof item.access==='string'&&item.access&&Number.isFinite(item.expires)&&item.expires>Date.now()+30000&&item.expires<=Date.now()+3600000}let item=null;try{let v=JSON.parse(localStorage.getItem(rememberKey)||'null');if(valid(v)){item=v;remembered=true}else removeRemember()}catch{removeRemember()}if(!item){try{let v=JSON.parse(sessionStorage.getItem(sessionKey)||'null');if(valid(v))item=v}catch{}}if(item){access=item.access;expires=item.expires;sessionClient=item.clientId;scheduleExpiry();return true}clearSession();return false}
   const restored=restoreSession();
-  const ready=()=>!!access&&Date.now()<expires-30000;
+  const tokenReady=()=>!!access&&Date.now()<expires-30000;
+  const ready=()=>tokenReady()||longTerm;
+  const isLongTerm=()=>longTerm;
+  async function resumeLongTerm(){if(!await LumiLongTerm.hasDevice())return false;let r=await LumiLongTerm.resume();if(!r)return false;clearSession();access=r.access_token;expires=Date.now()+Math.min(Number(r.expires_in),3600)*1000;longTerm=true;return true}
+  async function renewLongTerm(){if(!renewing)renewing=resumeLongTerm().catch(e=>{if(e.status===401)clearSession();throw e}).finally(()=>renewing=null);return renewing}
+  async function startLongTerm(){await LumiLongTerm.start()}
+  async function hasLongTermDevice(){return LumiLongTerm.hasDevice()}
   const isRemembered=()=>remembered;
-  function setRemember(remember){if(!remember){removeRemember();return}if(ready()&&sessionClient)storeToken(sessionClient,true)}
+  function setRemember(remember){if(longTerm)return;if(!remember){removeRemember();return}if(ready()&&sessionClient)storeToken(sessionClient,true)}
   function auth(clientId,callback,remember=false){
     if(!/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)) {callback(new Error('Enter a valid Google OAuth web client ID.'));return}
     if(!globalThis.google?.accounts?.oauth2){callback(new Error('Google authorization is still loading. Try again.'));return}
@@ -26,8 +32,10 @@ const MyCinemaDrive = (() => {
     tokenClient.requestAccessToken({prompt:'select_account'});
   }
   async function request(url,opts={}){
-    if(!ready())throw Error('Connect your Google Drive first.');
-    const res=await fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+access},cache:'no-store',credentials:'omit'});
+    if(!tokenReady()&&longTerm)await renewLongTerm();
+    if(!tokenReady())throw Error('Connect your Google Drive first.');
+    const send=()=>fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+access},cache:'no-store',credentials:'omit'});
+    let res=await send();if(res.status===401&&longTerm){access=null;expires=0;await renewLongTerm();if(!tokenReady())throw Error('Reconnect Google Drive.');res=await send()}
     if(res.status===401){clearSession();throw Error('Google Drive session ended. Reconnect to continue.')}
     if(!res.ok)throw Error('Google Drive request failed ('+res.status+').');
     return res.status===204?null:res.json();
@@ -56,7 +64,7 @@ const MyCinemaDrive = (() => {
   async function getNotInterested(){return notInterestedRecords((await read(names.notInterested)).data)}
   async function setNotInterested(row,hide=true){return serial(async()=>{let r=validNotInterested(row),{id,data}=await read(names.notInterested),prior=notInterestedRecords(data),next=prior.filter(x=>key(x)!==key(r));if(hide)next.push(r);if(!id&&!next.length)return next;await write(names.notInterested,{version:1,records:next},id);return next})}
   async function importHistory(data){let incoming=records(data);return serial(async()=>{let old=await read(names.history),map=new Map(records(old.data).map(r=>[key(r),r]));for(let r of incoming)if(!map.has(key(r)))map.set(key(r),r);let next=[...map.values()];if(next.length)await write(names.history,{version:1,records:next},old.id);return next})}
-  const minutesRemaining=()=>ready()?Math.max(0,Math.ceil((expires-Date.now())/60000)):0;
+  const minutesRemaining=()=>tokenReady()?Math.max(0,Math.ceil((expires-Date.now())/60000)):0;
   async function getAccountDetails(){let r=await request('https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,photoLink)');return {displayName:String(r.user?.displayName||''),emailAddress:String(r.user?.emailAddress||''),photoLink:String(r.user?.photoLink||'')}}
   async function getWatchHistory(){return records((await read(names.history)).data)}
   async function getTmdbToken(){let {data}=await read(names.token);return data?.version===1&&typeof data.token==='string'?data.token:null}
@@ -75,6 +83,6 @@ const MyCinemaDrive = (() => {
   }
   async function getPersonalSearch(){let {data}=await read(names.personalSearch);if(!data)return '';if(data.version!==1||typeof data.template!=='string')throw Error('Unknown personal search settings.');return normalizeWatchSearch(data.template)}
   async function savePersonalSearch(value){let template=normalizeWatchSearch(value);return serial(async()=>{let {id}=await read(names.personalSearch);if(!template){if(id)await request(base+'/'+encodeURIComponent(id),{method:'DELETE'});return ''}await write(names.personalSearch,{version:1,template},id);return template})}
-  function disconnect(){clearSession()}
-  return {auth,ready,restored,isRemembered,setRemember,disconnect,minutesRemaining,getAccountDetails,getWatchHistory,saveWatchRecord,changeWatchRecord,getNotInterested,setNotInterested,importHistory,getTmdbToken,saveTmdbToken,clearTmdbToken,normalizeWatchSearch,getPersonalSearch,savePersonalSearch};
+  async function disconnect(){if(await LumiLongTerm.hasDevice())await LumiLongTerm.disconnect();clearSession()}
+  return {auth,ready,restored,isRemembered,setRemember,disconnect,minutesRemaining,isLongTerm,resumeLongTerm,startLongTerm,hasLongTermDevice,getAccountDetails,getWatchHistory,saveWatchRecord,changeWatchRecord,getNotInterested,setNotInterested,importHistory,getTmdbToken,saveTmdbToken,clearTmdbToken,normalizeWatchSearch,getPersonalSearch,savePersonalSearch};
 })();
