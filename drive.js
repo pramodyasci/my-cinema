@@ -16,8 +16,8 @@ const MyCinemaDrive = (() => {
   const tokenReady=()=>!!access&&Date.now()<expires-30000;
   const ready=()=>tokenReady()||longTerm;
   const isLongTerm=()=>longTerm;
-  async function resumeLongTerm(){if(!await LumiLongTerm.hasDevice())return false;let r=await LumiLongTerm.resume();if(!r)return false;clearSession();access=r.access_token;expires=Date.now()+Math.min(Number(r.expires_in),3600)*1000;longTerm=true;return true}
-  async function renewLongTerm(){if(!renewing)renewing=resumeLongTerm().catch(e=>{if(e.status===401)clearSession();throw e}).finally(()=>renewing=null);return renewing}
+  async function resumeLongTerm(force=false){if(!await LumiLongTerm.hasDevice())return false;let r=await LumiLongTerm.resume(force);if(!r)return false;clearSession();access=r.access_token;expires=Date.now()+Math.min(Number(r.expires_in),3600)*1000;longTerm=true;return true}
+  async function renewLongTerm(force=false){if(!renewing)renewing=resumeLongTerm(force).catch(e=>{if(e.status===401)clearSession();throw e}).finally(()=>renewing=null);return renewing}
   async function startLongTerm(){await LumiLongTerm.start()}
   async function hasLongTermDevice(){return LumiLongTerm.hasDevice()}
   const isRemembered=()=>remembered;
@@ -35,7 +35,7 @@ const MyCinemaDrive = (() => {
     if(!tokenReady()&&longTerm)await renewLongTerm();
     if(!tokenReady())throw Error('Connect your Google Drive first.');
     const send=()=>fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+access},cache:'no-store',credentials:'omit'});
-    let res=await send();if(res.status===401&&longTerm){access=null;expires=0;await renewLongTerm();if(!tokenReady())throw Error('Reconnect Google Drive.');res=await send()}
+    let res=await send();if(res.status===401&&longTerm){access=null;expires=0;await renewLongTerm(true);if(!tokenReady())throw Error('Reconnect Google Drive.');res=await send()}
     if(res.status===401){clearSession();throw Error('Google Drive session ended. Reconnect to continue.')}
     if(!res.ok)throw Error('Google Drive request failed ('+res.status+').');
     return res.status===204?null:res.json();
