@@ -3,7 +3,7 @@ const MyCinemaDrive = (() => {
   const scope='https://www.googleapis.com/auth/drive.appdata';
   const base='https://www.googleapis.com/drive/v3/files';
   const upload='https://www.googleapis.com/upload/drive/v3/files';
-  const names={history:'my-cinema-history-v1.json',token:'my-cinema-tmdb-token-v1.json',personalSearch:'lumi-personal-search-v1.json'};
+  const names={history:'my-cinema-history-v1.json',token:'my-cinema-tmdb-token-v1.json',personalSearch:'lumi-personal-search-v1.json',notInterested:'lumi-not-interested-v1.json'};
   let access=null, expires=0, tokenClient=null, queue=Promise.resolve();
   const sessionKey='my-cinema-google-session-v1',rememberKey='my-cinema-google-remember-v1';
   let remembered=false,sessionClient='',expiryTimer=null;
@@ -50,6 +50,11 @@ const MyCinemaDrive = (() => {
   const key=r=>r.type+':'+r.tmdb_id;
   function serial(fn){let next=queue.then(fn);queue=next.catch(()=>{});return next}
   async function saveWatchRecord(row){return serial(async()=>{let r=valid(row),{id,data}=await read(names.history),prior=records(data),old=prior.find(x=>key(x)===key(r));if(old?.watched&&!r.watched)return prior;let next=prior.filter(x=>key(x)!==key(r));next.push(r);await write(names.history,{version:1,records:next},id);return next})}
+  async function changeWatchRecord(type,tmdbId,action){return serial(async()=>{if(!['movie','tv'].includes(type)||!Number.isSafeInteger(tmdbId)||tmdbId<=0||!['remove','watchlist'].includes(action))throw Error('Invalid watch action.');let {id,data}=await read(names.history),prior=records(data),wanted=type+':'+tmdbId,old=prior.find(x=>key(x)===wanted);if(!old)return prior;let next=action==='remove'?prior.filter(x=>key(x)!==wanted):prior.map(x=>key(x)===wanted?{...x,watched:false,rating:null}:x);await write(names.history,{version:1,records:next},id);return next})}
+  function validNotInterested(row){let r=valid({...row,watched:false,rating:null}),poster=String(row.poster||'');return {type:r.type,tmdb_id:r.tmdb_id,title:r.title,year:r.year,poster:/^\/[A-Za-z0-9._-]+$/.test(poster)?poster:''}}
+  function notInterestedRecords(data){if(!data)return [];if(data.version!==1||!Array.isArray(data.records))throw Error('Unknown Not Interested format.');return data.records.map(validNotInterested)}
+  async function getNotInterested(){return notInterestedRecords((await read(names.notInterested)).data)}
+  async function setNotInterested(row,hide=true){return serial(async()=>{let r=validNotInterested(row),{id,data}=await read(names.notInterested),prior=notInterestedRecords(data),next=prior.filter(x=>key(x)!==key(r));if(hide)next.push(r);if(!id&&!next.length)return next;await write(names.notInterested,{version:1,records:next},id);return next})}
   async function importHistory(data){let incoming=records(data);return serial(async()=>{let old=await read(names.history),map=new Map(records(old.data).map(r=>[key(r),r]));for(let r of incoming)if(!map.has(key(r)))map.set(key(r),r);let next=[...map.values()];if(next.length)await write(names.history,{version:1,records:next},old.id);return next})}
   const minutesRemaining=()=>ready()?Math.max(0,Math.ceil((expires-Date.now())/60000)):0;
   async function getAccountDetails(){let r=await request('https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,photoLink)');return {displayName:String(r.user?.displayName||''),emailAddress:String(r.user?.emailAddress||''),photoLink:String(r.user?.photoLink||'')}}
@@ -71,5 +76,5 @@ const MyCinemaDrive = (() => {
   async function getPersonalSearch(){let {data}=await read(names.personalSearch);if(!data)return '';if(data.version!==1||typeof data.template!=='string')throw Error('Unknown personal search settings.');return normalizeWatchSearch(data.template)}
   async function savePersonalSearch(value){let template=normalizeWatchSearch(value);return serial(async()=>{let {id}=await read(names.personalSearch);if(!template){if(id)await request(base+'/'+encodeURIComponent(id),{method:'DELETE'});return ''}await write(names.personalSearch,{version:1,template},id);return template})}
   function disconnect(){clearSession()}
-  return {auth,ready,restored,isRemembered,setRemember,disconnect,minutesRemaining,getAccountDetails,getWatchHistory,saveWatchRecord,importHistory,getTmdbToken,saveTmdbToken,clearTmdbToken,normalizeWatchSearch,getPersonalSearch,savePersonalSearch};
+  return {auth,ready,restored,isRemembered,setRemember,disconnect,minutesRemaining,getAccountDetails,getWatchHistory,saveWatchRecord,changeWatchRecord,getNotInterested,setNotInterested,importHistory,getTmdbToken,saveTmdbToken,clearTmdbToken,normalizeWatchSearch,getPersonalSearch,savePersonalSearch};
 })();
