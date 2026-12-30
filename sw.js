@@ -1,5 +1,5 @@
 /* Cache only the public app shell, never user data, Google responses or TMDB requests. */
-const CACHE='my-cinema-shell-v59';
+const CACHE='my-cinema-shell-v60';
 const ASSETS=['./','./index.html','./privacy.html','./terms.html','./drive.js','./long-term.js','./config.js','./manifest.webmanifest','./lumi-icon-v38-192.png','./lumi-icon-v38-512.png','./lumi-icon-v38-maskable.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('my-cinema-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
