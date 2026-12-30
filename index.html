@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lumi</title><link rel="manifest" href="./manifest.webmanifest?v=38"><meta name="theme-color" content="#245DCE"><link rel="icon" href="./lumi-icon-v38-192.png"><link rel="apple-touch-icon" href="./lumi-icon-v38-192.png"><script src="./config.js?v=20"></script><script src="https://accounts.google.com/gsi/client" async defer></script><script src="./long-term.js?v=60"></script><script src="./drive.js?v=60"></script>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lumi</title><link rel="manifest" href="./manifest.webmanifest?v=38"><meta name="theme-color" content="#245DCE"><link rel="icon" href="./lumi-icon-v38-192.png"><link rel="apple-touch-icon" href="./lumi-icon-v38-192.png"><script src="./config.js?v=20"></script><script src="https://accounts.google.com/gsi/client" async defer></script><script src="./long-term.js?v=61"></script><script src="./drive.js?v=61"></script>
 <style>
 :root{color-scheme:dark;--bg:#0b1528;--surface:#142440;--border:#294463;--fg:#eff6ff;--muted:#a6bad5;--accent:#86c9ff;--green:#7eddd4}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:radial-gradient(ellipse at top,#282b31 0,#101114 55%);color:var(--fg);line-height:1.45}
@@ -668,6 +668,53 @@ async function setDiscoveryGenres(){let choice=by('discoverGenre').value||'';if(
 const discoverWatchRegion='US', discoverWatchModes=['flatrate','free','ads'];
 let providerCatalogue=null,providerCatalogueAt=0,providerCataloguePending=null,providerBrowseState=null;
 const providerTitleCache=new Map();
+// Collapse provider plan/shopfront/channel aliases without assigning independent
+// channel subscriptions to Amazon Prime or Apple TV.
+function streamingBrand(raw){
+  let name=String(raw||'').trim().replace(/\s+/g,' ');
+  // Channel storefront suffixes identify the service being sold, not the storefront.
+  name=name.replace(/\s+(?:Amazon(?: Prime Video)?|Apple TV(?:\s*(?:Plus|\+))?|Roku(?: Premium)?|YouTube(?: Primetime)?|Xfinity|Plex)\s+Channels?$/i,'').trim();
+  if(!name)return '';
+  const brands=[
+    [/^Netflix(?:$|\s)/i,'Netflix'],
+    [/^(?:Amazon Prime(?: Video)?|Prime Video)(?:$|\s)/i,'Amazon Prime Video'],
+    [/^Amazon Video$/i,'Amazon Prime Video'],
+    [/^Apple TV(?:$|\s|\+)/i,'Apple TV'],
+    [/^Hulu(?:$|\s|\+)/i,'Hulu'],
+    [/^Disney(?:\+| Plus)(?:$|\s)/i,'Disney+'],
+    [/^Paramount(?:\+| Plus)(?:$|\s)/i,'Paramount+'],
+    [/^(?:HBO Max|Max)(?:$|\s)/i,'HBO Max'],
+    [/^Peacock(?:$|\s)/i,'Peacock'],
+    [/^Discovery(?:\+| Plus)(?:$|\s)/i,'Discovery+'],
+    [/^AMC(?:\+| Plus)(?:$|\s)/i,'AMC+'],
+    [/^MGM(?:\+| Plus)(?:$|\s)/i,'MGM+'],
+    [/^BET(?:\+| Plus)(?:$|\s)/i,'BET+'],
+    [/^Crunchyroll(?:$|\s)/i,'Crunchyroll'],
+    [/^Criterion Channel$/i,'Criterion Channel'],
+    [/^Starz(?:$|\s)/i,'STARZ'],
+    [/^BritBox(?:$|\s)/i,'BritBox'],
+    [/^Acorn TV(?:$|\s)/i,'Acorn TV'],
+    [/^Shudder(?:$|\s)/i,'Shudder'],
+    [/^Tubi(?:$|\s)/i,'Tubi'],
+    [/^The Roku Channel(?:$|\s)/i,'The Roku Channel'],
+    [/^YouTube(?: Premium| TV)?(?:$|\s+with Ads$)/i,'YouTube']
+  ];
+  for(const [match,brand] of brands)if(match.test(name))return brand;
+  return name.replace(/\s+(?:Standard with Ads|Premium with Ads|Basic with Ads|With Ads|Ad[- ]Supported|Ad[- ]Free|No Ads)$/i,'').trim()
+}
+function groupStreamingProviders(results){
+  const byName=new Map();
+  for(const response of results)for(const p of response.results||[]){
+    if(!p.provider_name||!Number.isInteger(p.provider_id))continue;
+    const name=streamingBrand(p.provider_name),key=name.toLowerCase();
+    if(!name)continue;
+    if(!byName.has(key))byName.set(key,{name,ids:new Set()});
+    byName.get(key).ids.add(p.provider_id)
+  }
+  const priority=['Netflix','Amazon Prime Video','Apple TV','Hulu','Disney+','HBO Max','Paramount+','Peacock'];
+  const rank=name=>{const i=priority.indexOf(name);return i<0?priority.length:i};
+  return [...byName.values()].sort((a,b)=>rank(a.name)-rank(b.name)||a.name.localeCompare(b.name))
+}
 async function setStreamingProviders(){
   const control=by('discoverProvider'),status=by('discoverProviderStatus');
   const credit='Availability data by <a href="https://www.justwatch.com/us" target="_blank" rel="noopener noreferrer">JustWatch</a>';
@@ -678,19 +725,12 @@ async function setStreamingProviders(){
   providerCataloguePending=(async()=>{
     try{
       const types=['movie','tv'],results=await Promise.all(types.map(t=>api('watch/providers/'+t,{watch_region:discoverWatchRegion,language:'en-US'})));
-      const byName=new Map();
-      results.forEach(response=>(response.results||[]).forEach(p=>{
-        if(!p.provider_name||!Number.isInteger(p.provider_id))return;
-        const name=p.provider_name.trim(),key=name.toLowerCase();
-        if(!byName.has(key))byName.set(key,{name,ids:new Set()});
-        byName.get(key).ids.add(p.provider_id);
-      }));
-      const providers=[...byName.values()].sort((a,b)=>a.name.localeCompare(b.name));
+      const providers=groupStreamingProviders(results);
       if(!providers.length)throw Error('No U.S. providers returned');
       const selected=control.value;providerCatalogue=providers;providerCatalogueAt=Date.now();
       control.innerHTML='<option value="">All services</option>'+providers.map(p=>'<option value="'+[...p.ids].sort((a,b)=>a-b).join('|')+'">'+esc(p.name)+'</option>').join('');
       if([...control.options].some(p=>p.value===selected))control.value=selected;
-      control.disabled=false;status.innerHTML=credit+' · Subscription, free and ad-supported streaming.';
+      control.disabled=false;status.innerHTML=providers.length+' services · '+credit+' · Subscription, free and ad-supported streaming.';
     }catch(e){control.disabled=true;status.innerHTML='Streaming services unavailable. Tap Find titles to retry. '+credit}
     finally{providerCataloguePending=null}
   })();
